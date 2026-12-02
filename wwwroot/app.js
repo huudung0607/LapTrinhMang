@@ -1,7 +1,11 @@
 const $ = id => document.getElementById(id);
 const COLORS = ['#0068ff', '#e8590c', '#2f9e44', '#9c36b5', '#d6336c', '#1098ad', '#f08c00'];
 const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '😡'];
-let me, peer, contacts = [], conn, registering = false;
+const MIN_MEMBERS = 3;
+let me, peer, contacts = [], groups = [], conn, registering = false;
+const all = () => [...contacts, ...groups];
+const find = id => all().find(x => x.id === id);
+const normGroup = g => ({ ...g, isGroup: true, displayName: g.name });
 
 const api = async (url, opts = {}) => {
   const r = await fetch(url, { credentials: 'same-origin', ...opts });
@@ -17,12 +21,20 @@ const initial = n => (n.trim()[0] || '?').toUpperCase();
 // id là ObjectId (chuỗi) nên băm chuỗi để chọn màu avatar.
 const color = id => COLORS[[...String(id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0) % COLORS.length];
 const hhmm = d => new Date(d + (/Z|\+/.test(d) ? '' : 'Z')).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-const preview = m => !m ? '' : (m.mine ? 'Bạn: ' : '') + (m.kind === 'image' ? '[Hình ảnh]' : m.kind === 'file' ? '[File] ' + m.fileName : m.text);
+const preview = (m, grp) => !m ? '' : (m.mine ? 'Bạn: ' : grp && m.senderName ? m.senderName + ': ' : '') +
+    (m.kind === 'image' ? '[Hình ảnh]' : m.kind === 'file' ? '[File] ' + m.fileName : m.text);
 
-function setAvatar(node, name, id, online) {
+function setAvatar(node, name, id, online, isGroup) {
   node.textContent = initial(name);
   node.style.background = color(id);
   node.classList.toggle('on', !!online);
+  node.classList.toggle('grp', !!isGroup);
+}
+
+function toast(text) {
+  const t = el('div', 'toast', text);
+  document.body.append(t);
+  setTimeout(() => t.remove(), 4500);
 }
 
 /* ---------- đăng nhập ---------- */
@@ -62,9 +74,14 @@ async function start(u) {
   conn.on('message', onMessage);
   conn.on('typing', onTyping);
   conn.on('reaction', onReaction);
+  conn.on('groupMessage', onGroupMessage);
+  conn.on('groupsChanged', loadContacts);
+  conn.on('groupRemoved', onGroupRemoved);
   conn.on('presence', (id, online) => {
     const c = contacts.find(x => x.id === id);
     if (c) { c.online = online; if (!online) c.lastSeenAt = new Date().toISOString(); renderContacts(); updateHead(); }
+    for (const g of groups) for (const m of g.members) if (m.id === id) m.online = online;
+    if (modalGroupId) renderGroupModal();
   });
   conn.onreconnected(loadContacts);
   conn.onclose(() => location.reload()); // phiên hết hạn hoặc bị khóa
@@ -72,20 +89,29 @@ async function start(u) {
   await loadContacts();
 }
 
-async function loadContacts() { contacts = await api('/api/users'); renderContacts(); updateHead(); }
+async function loadContacts() {
+  const unread = new Set(all().filter(x => x.unread).map(x => x.id));
+  const [users, grps] = await Promise.all([api('/api/users'), api('/api/groups')]);
+  contacts = users; groups = grps.map(normGroup);
+  for (const x of all()) if (unread.has(x.id)) x.unread = true;
+  if (peer?.isGroup) { const g = groups.find(x => x.id === peer.id); if (g) peer = g; else closeChat(); }
+  renderContacts(); updateHead();
+  if (modalGroupId) renderGroupModal();
+}
 
 function renderContacts() {
   const q = $('search').value.trim().toLowerCase();
   const ul = $('contacts'); ul.replaceChildren();
-  const shown = contacts.filter(c => c.displayName.toLowerCase().includes(q));
+  const shown = all().filter(c => c.displayName.toLowerCase().includes(q))
+      .sort((a, b) => (b.last?.sentAt || '').localeCompare(a.last?.sentAt || '') || a.displayName.localeCompare(b.displayName));
   if (!shown.length) { ul.append(el('li', 'none', 'Chưa có người dùng nào.')); return; }
   for (const c of shown) {
     const li = el('li', 'contact' + (peer?.id === c.id ? ' sel' : '') + (c.unread ? ' unread' : ''));
-    const av = el('div', 'avatar'); setAvatar(av, c.displayName, c.id, c.online);
+    const av = el('div', 'avatar'); setAvatar(av, c.displayName, c.id, c.online, c.isGroup);
     const info = el('div', 'info');
     const row = el('div', 'row');
     row.append(el('span', 'name', c.displayName), el('span', 'time', c.last ? hhmm(c.last.sentAt) : ''));
-    info.append(row, el('div', 'prev', preview(c.last)));
+    info.append(row, el('div', 'prev', c.isGroup && !c.last ? c.members.length + ' thành viên' : preview(c.last, c.isGroup)));
     li.append(av, info);
     li.onclick = () => open(c);
     ul.append(li);
@@ -95,10 +121,11 @@ $('search').oninput = renderContacts;
 
 function updateHead() {
   if (!peer) return;
-  const c = contacts.find(x => x.id === peer.id) || peer;
-  setAvatar($('peerAvatar'), c.displayName, c.id, c.online);
+  const c = find(peer.id) || peer;
+  setAvatar($('peerAvatar'), c.displayName, c.id, c.online, c.isGroup);
   $('peerName').textContent = c.displayName;
-  $('peerStatus').textContent = c.online ? 'Đang hoạt động' : c.lastSeenAt ? 'Truy cập lúc ' + hhmm(c.lastSeenAt) : 'Ngoại tuyến';
+  $('groupInfo').hidden = !c.isGroup;
+  $('peerStatus').textContent = c.isGroup ? c.members.length + ' thành viên' : c.online ? 'Đang hoạt động' : c.lastSeenAt ? 'Truy cập lúc ' + hhmm(c.lastSeenAt) : 'Ngoại tuyến';
 }
 
 async function open(c) {
@@ -106,16 +133,18 @@ async function open(c) {
   $('empty').hidden = true; $('pane').hidden = false;
   $('app').classList.add('in-chat');
   updateHead(); renderContacts();
-  const msgs = await api('/api/messages/' + c.id);
+  const msgs = await api(c.isGroup ? `/api/groups/${c.id}/messages` : '/api/messages/' + c.id);
   if (peer.id !== c.id) return; // người dùng đã chuyển cuộc trò chuyện khác
   $('msgs').replaceChildren(...msgs.map(bubble));
   scrollDown(); $('text').focus();
 }
-$('back').onclick = () => { peer = null; $('app').classList.remove('in-chat'); $('pane').hidden = true; $('empty').hidden = false; renderContacts(); };
+function closeChat() { peer = null; $('app').classList.remove('in-chat'); $('pane').hidden = true; $('empty').hidden = false; renderContacts(); }
+$('back').onclick = closeChat;
 
 function bubble(m) {
   const b = el('div', 'm' + (m.fromId === me.id ? ' mine' : ''));
   const url = m.url && m.url.startsWith('/files/') ? m.url : null;
+  if (m.fromName && m.fromId !== me.id) b.append(el('small', 'sender', m.fromName));
   if (m.kind === 'image' && url) {
     const img = el('img'); img.src = url; img.alt = m.fileName || 'Hình ảnh'; img.loading = 'lazy';
     img.onclick = () => window.open(url, '_blank', 'noopener');
@@ -159,7 +188,22 @@ function onMessage(m) {
   } else if (m.fromId !== me.id) c.unread = true;
   renderContacts();
 }
+function onGroupMessage(m) {
+  const g = groups.find(x => x.id === m.conversationId);
+  if (!g) return loadContacts();
+  g.last = { kind: m.kind, text: m.text, fileName: m.fileName, sentAt: m.sentAt, mine: m.fromId === me.id, senderName: m.fromName };
+  if (peer?.id === g.id) { $('msgs').append(bubble(m)); scrollDown(); }
+  else if (m.fromId !== me.id) g.unread = true;
+  renderContacts();
+}
 
+function onGroupRemoved(id, reason) {
+  groups = groups.filter(g => g.id !== id);
+  if (peer?.id === id) closeChat();
+  if (modalGroupId === id) closeModal();
+  renderContacts();
+  toast(reason);
+}
 function renderReactions(bar, list) {
   bar.replaceChildren();
   if (!list.length) { bar.hidden = true; return; }
@@ -187,7 +231,8 @@ async function toggleReaction(messageId, emoji) {
   try {
     const list = await post(`/api/messages/${messageId}/reactions`, { emoji });
     onReaction(messageId, list);
-    await conn.invoke('React', peer.id, messageId, list).catch(() => {});
+    if (peer.isGroup) await conn.invoke('ReactGroup', peer.id, messageId).catch(() => {});
+    else await conn.invoke('React', peer.id, messageId, list).catch(() => {});
   } catch (err) {
     alert(err.message);
   }
@@ -208,7 +253,7 @@ function onTyping(fromId) {
 }
 
 $('text').addEventListener('input', () => {
-  if (!peer || Date.now() - lastTypingSent < 2000) return;
+  if (!peer || peer.isGroup || Date.now() - lastTypingSent < 2000) return;
   lastTypingSent = Date.now();
   conn.invoke('Typing', peer.id).catch(() => { });
 });
@@ -233,7 +278,128 @@ async function upload(input) {
 }
 $('imgPick').onchange = e => upload(e.target);
 $('filePick').onchange = e => upload(e.target);
+/* ---------- nhóm chat ---------- */
+let modalGroupId = null;
+const addPicked = new Set();
+const modal = $('modal');
 
+function openModal(node) { modal.replaceChildren(node); modal.hidden = false; }
+function closeModal() { modal.hidden = true; modal.replaceChildren(); modalGroupId = null; addPicked.clear(); }
+modal.addEventListener('mousedown', e => { if (e.target === modal) closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) closeModal(); });
+
+function picker(users, picked, onChange) {
+  const ul = el('ul', 'pick-list');
+  if (!users.length) ul.append(el('li', 'none', 'Không còn ai để chọn.'));
+  for (const u of users) {
+    const lb = el('label', 'pick-row');
+    const cb = el('input'); cb.type = 'checkbox'; cb.checked = picked.has(u.id);
+    cb.onchange = () => { cb.checked ? picked.add(u.id) : picked.delete(u.id); onChange(); };
+    const av = el('div', 'avatar sm'); setAvatar(av, u.displayName, u.id, false);
+    lb.append(cb, av, el('span', '', u.displayName));
+    const li = el('li'); li.append(lb); ul.append(li);
+  }
+  return ul;
+}
+
+function button(text, cls, onclick) {
+  const b = el('button', cls, text); b.type = 'button'; b.onclick = onclick; return b;
+}
+
+function openCreateGroup() {
+  modalGroupId = null; addPicked.clear();
+  const card = el('div', 'modal-card');
+  const name = el('input'); name.placeholder = 'Tên nhóm'; name.maxLength = 100;
+  const hint = el('p', 'modal-hint');
+  const err = el('p', 'modal-err');
+  const create = button('Tạo nhóm', 'btn', async () => {
+    err.textContent = '';
+    if (!name.value.trim()) { err.textContent = 'Hãy nhập tên nhóm.'; return; }
+    if (addPicked.size + 1 < MIN_MEMBERS) { err.textContent = `Nhóm cần ít nhất ${MIN_MEMBERS} thành viên (gồm cả bạn).`; return; }
+    create.disabled = true;
+    try {
+      const g = normGroup(await post('/api/groups', { name: name.value, memberIds: [...addPicked] }));
+      groups.push(g); closeModal(); renderContacts(); open(g);
+    } catch (e) { err.textContent = e.message; create.disabled = false; }
+  });
+  const refresh = () => { hint.textContent = `Đã chọn ${addPicked.size} người. Nhóm cần ít nhất ${MIN_MEMBERS} thành viên (gồm cả bạn), nên chọn tối thiểu ${MIN_MEMBERS - 1} người.`; };
+  refresh();
+  const actions = el('div', 'modal-actions'); actions.append(button('Hủy', 'btn ghost', closeModal), create);
+  card.append(el('h3', '', 'Tạo nhóm chat'), name, hint, picker(contacts, addPicked, refresh), err, actions);
+  openModal(card); name.focus();
+}
+
+function updateGroup(g) {
+  g = normGroup(g);
+  const old = groups.find(x => x.id === g.id);
+  if (old?.unread) g.unread = true;
+  groups = old ? groups.map(x => x.id === g.id ? g : x) : [...groups, g];
+  if (peer?.id === g.id) peer = g;
+  renderContacts(); updateHead(); renderGroupModal();
+}
+
+function openGroupInfo() {
+  if (!peer?.isGroup) return;
+  modalGroupId = peer.id; addPicked.clear();
+  renderGroupModal();
+}
+
+function renderGroupModal() {
+  if (!modalGroupId) return;
+  const g = groups.find(x => x.id === modalGroupId);
+  if (!g) return closeModal();
+
+  const card = el('div', 'modal-card');
+  const err = el('p', 'modal-err');
+  const run = async fn => { err.textContent = ''; try { await fn(); } catch (e) { err.textContent = e.message; } };
+
+  const head = el('div', 'modal-head');
+  head.append(el('h3', '', g.name), el('small', '', g.members.length + ' thành viên'));
+
+  const ul = el('ul', 'pick-list members');
+  for (const m of g.members) {
+    const li = el('li', 'pick-row');
+    const av = el('div', 'avatar sm'); setAvatar(av, m.displayName, m.id, m.online);
+    li.append(av, el('span', 'grow', m.displayName + (m.id === me.id ? ' (Bạn)' : '')));
+    if (m.role === 'owner') li.append(el('span', 'badge', 'Chủ nhóm'));
+    else if (g.canManage) li.append(button('Xóa', 'mini', () => {
+      if (!confirm(`Xóa ${m.displayName} khỏi nhóm?`)) return;
+      run(async () => updateGroup(await api(`/api/groups/${g.id}/members/${m.id}`, { method: 'DELETE' })));
+    }));
+    ul.append(li);
+  }
+  card.append(head, ul);
+
+  if (g.canManage) {
+    const candidates = contacts.filter(c => !g.members.some(m => m.id === c.id));
+    for (const id of [...addPicked]) if (!candidates.some(c => c.id === id)) addPicked.delete(id);
+    const add = button('Thêm vào nhóm', 'btn', () => run(async () => {
+      const ids = [...addPicked]; addPicked.clear();
+      updateGroup(await post(`/api/groups/${g.id}/members`, { userIds: ids }));
+    }));
+    const refresh = () => { add.disabled = !addPicked.size; };
+    refresh();
+    card.append(el('h4', '', 'Thêm thành viên'), picker(candidates, addPicked, refresh), add);
+    card.append(button('Giải tán nhóm', 'btn danger', () => {
+      if (!confirm(`Giải tán nhóm "${g.name}"? Toàn bộ tin nhắn sẽ bị xóa và không thể khôi phục.`)) return;
+      run(async () => {
+        await api(`/api/groups/${g.id}`, { method: 'DELETE' });
+        groups = groups.filter(x => x.id !== g.id);
+        if (peer?.id === g.id) closeChat();
+        closeModal(); renderContacts(); toast(`Đã giải tán nhóm "${g.name}".`);
+      });
+    }));
+  } else {
+    card.append(el('p', 'modal-hint', 'Chỉ chủ nhóm mới có thể thêm, xóa thành viên hoặc giải tán nhóm.'));
+  }
+
+  const actions = el('div', 'modal-actions'); actions.append(button('Đóng', 'btn ghost', closeModal));
+  card.append(err, actions);
+  openModal(card);
+}
+
+$('newGroup').onclick = openCreateGroup;
+$('groupInfo').onclick = openGroupInfo;
 /* ---------- khởi động: nếu đã có phiên thì vào thẳng ---------- */
 (async () => {
   try {

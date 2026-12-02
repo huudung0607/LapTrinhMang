@@ -31,7 +31,7 @@
     </nav>
 
     <aside class="list" id="list">
-      <div class="list-head"><input id="search" placeholder="Tìm kiếm"></div>
+      <div class="list-head"><input id="search" placeholder="Tìm kiếm"><button type="button" class="icon-btn" id="newGroup" title="Tạo nhóm chat">👥＋</button></div>
       <ul id="contacts"></ul>
     </aside>
 
@@ -45,6 +45,7 @@
           <button class="back" id="back" aria-label="Quay lại">‹</button>
           <div class="avatar" id="peerAvatar"></div>
           <div><strong id="peerName"></strong><small id="peerStatus"></small></div>
+          <button type="button" class="head-btn" id="groupInfo" title="Thông tin nhóm" hidden>👥</button>
         </header>
         <div class="msgs" id="msgs"></div>
         <form class="composer" id="composer">
@@ -56,7 +57,7 @@
       </div>
     </section>
   </div>
-
+  <div class="modal" id="modal" hidden></div>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
   <script src="app.js"></script>
 </body>

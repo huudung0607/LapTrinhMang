@@ -86,4 +86,52 @@ public class ChatService(appDbContext db)
         await SaveAsync();
         return MessageView.From(m, att, [], from.ToString(), to.ToString());
     }
+        public async Task<(MessageView Message, List<string> Recipients)?> SendGroupAsync(ObjectId from, ObjectId groupId, string kind, string? text, string? url, string? fileName)
+        {
+            if (kind is not (MessageKind.Text or MessageKind.Image or MessageKind.File)) return null;
+            if (kind == MessageKind.Text
+                    ? string.IsNullOrWhiteSpace(text) || text.Length > 4000
+                    : string.IsNullOrEmpty(url) || !url.StartsWith("/files/")) return null;
+
+            var conv = await db.Conversations.FirstOrDefaultAsync(c => c.Id == groupId && c.Type == ConversationType.Group);
+            if (conv is null) return null;
+            var members = await db.GroupMembers.Where(g => g.ConversationId == groupId).ToListAsync();
+            if (!members.Any(g => g.UserId == from)) return null;
+            var sender = await db.Users.FirstOrDefaultAsync(u => u.Id == from && u.Status == UserStatus.Active);
+            if (sender is null) return null;
+
+            Attachment? att = null;
+            if (kind != MessageKind.Text)
+            {
+                att = await db.Attachments.FirstOrDefaultAsync(a => a.Url == url && a.UploaderId == from && a.MessageId == null);
+                if (att is null) return null;
+            }
+
+            var m = new Message { ConversationId = conv.Id, SenderId = from, Kind = kind, Text = kind == MessageKind.Text ? text : null, AttachmentId = att?.Id };
+            db.Messages.Add(m);
+            if (att is not null) att.MessageId = m.Id;
+            conv.LastSenderId = from; conv.LastKind = kind; conv.LastText = m.Text;
+            conv.LastFileName = att?.FileName; conv.LastMessageAt = m.SentAt;
+            await SaveAsync();
+            return (MessageView.From(m, att, [], from.ToString(), groupId.ToString(), sender.DisplayName),
+                    members.Select(g => g.UserId.ToString()).ToList());
+        }
+
+        public async Task DeleteConversationsAsync(List<ObjectId> convIds)
+        {
+            var msgs = await db.Messages.Where(m => convIds.Contains(m.ConversationId)).ToListAsync();
+            var msgIds = msgs.Select(m => m.Id).ToList();
+            var atts = await db.Attachments.Where(a => a.MessageId != null && msgIds.Contains(a.MessageId.Value)).ToListAsync();
+            var reactions = await db.MessageReactions.Where(r => msgIds.Contains(r.MessageId)).ToListAsync();
+            var members = await db.GroupMembers.Where(g => convIds.Contains(g.ConversationId)).ToListAsync();
+            var convs = await db.Conversations.Where(c => convIds.Contains(c.Id)).ToListAsync();
+
+            foreach (var a in atts) { try { System.IO.File.Delete(UploadStore.PathOf(a.StoredName)); } catch { } }
+            db.MessageReactions.RemoveRange(reactions);
+            db.Attachments.RemoveRange(atts);
+            db.Messages.RemoveRange(msgs);
+            db.GroupMembers.RemoveRange(members);
+            db.Conversations.RemoveRange(convs);
+            await SaveAsync();
+        }
 }

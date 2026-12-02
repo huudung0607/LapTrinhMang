@@ -53,4 +53,24 @@ public class ChatHub(appDbContext db, ChatService chat) : Hub
         if (!ObjectId.TryParse(toId, out _) || !ObjectId.TryParse(messageId, out _)) return;
         await Clients.Users(Me, toId).SendAsync("reaction", messageId, reactions);
     }
+        public async Task SendGroup(string groupId, string kind, string? text, string? url, string? fileName)
+        {
+            if (!ObjectId.TryParse(groupId, out var gid)) return;
+            var r = await chat.SendGroupAsync(ObjectId.Parse(Me), gid, kind, text, url, fileName);
+            if (r is null) return;
+            await Clients.Users(r.Value.Recipients).SendAsync("groupMessage", r.Value.Message);
+        }
+
+        public async Task ReactGroup(string groupId, string messageId)
+        {
+            if (!ObjectId.TryParse(groupId, out var gid) || !ObjectId.TryParse(messageId, out var mid)) return;
+            var me = ObjectId.Parse(Me);
+            var members = await db.GroupMembers.Where(g => g.ConversationId == gid).ToListAsync();
+            if (!members.Any(g => g.UserId == me)) return;
+            if (!await db.Messages.AnyAsync(m => m.Id == mid && m.ConversationId == gid)) return;
+
+            var list = (await db.MessageReactions.Where(r => r.MessageId == mid).ToListAsync())
+                .Select(r => new ReactionView(r.UserId.ToString(), r.Emoji)).ToList();
+            await Clients.Users(members.Select(g => g.UserId.ToString()).ToList()).SendAsync("reaction", messageId, list);
+        }
 }
