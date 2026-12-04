@@ -171,6 +171,7 @@ $('back').onclick = closeChat;
 
 function bubble(m) {
   const b = el('div', 'm' + (m.fromId === me.id ? ' mine' : ''));
+  b.dataset.id = m.id; b.dataset.sender = m.fromId;
   const url = m.url && m.url.startsWith('/files/') ? m.url : null;
   if (m.fromName && m.fromId !== me.id) b.append(el('small', 'sender', m.fromName));
   if (m.kind === 'image' && url) {
