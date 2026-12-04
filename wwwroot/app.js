@@ -133,11 +133,36 @@ async function open(c) {
   $('empty').hidden = true; $('pane').hidden = false;
   $('app').classList.add('in-chat');
   updateHead(); renderContacts();
-  const msgs = await api(c.isGroup ? `/api/groups/${c.id}/messages` : '/api/messages/' + c.id);
-  if (peer.id !== c.id) return; // người dùng đã chuyển cuộc trò chuyện khác
-  $('msgs').replaceChildren(...msgs.map(bubble));
-  scrollDown(); $('text').focus();
+  hasMore = false; oldestId = null;
+  $('msgs').replaceChildren(); // xóa ngay để tin realtime đến lúc đang tải không bị ghi đè / lẫn sang chat cũ
+  const msgs = await api(historyUrl(c));
+  if (peer?.id !== c.id) return; // người dùng đã chuyển/đóng cuộc trò chuyện
+  const shown = new Set([...$('msgs').querySelectorAll('[data-mid]')].map(e => e.dataset.mid));
+  $('msgs').prepend(...msgs.filter(m => !shown.has(m.id)).map(bubble));
+  oldestId = msgs[0]?.id; hasMore = msgs.length === PAGE_SIZE;
+  scrollDown(); $('text').focus(); fillScreen();
 }
+
+/* phân trang: cuộn lên gần đầu thì tải thêm tin cũ */
+const PAGE_SIZE = 30; // = ChatService.PageSize
+let oldestId = null, hasMore = false, loadingOlder = false;
+const historyUrl = (c, before) => (c.isGroup ? `/api/groups/${c.id}/messages` : '/api/messages/' + c.id) + (before ? '?before=' + before : '');
+$('msgs').addEventListener('scroll', async () => {
+  const box = $('msgs'), c = peer;
+  if (box.scrollTop > 40 || !hasMore || loadingOlder || !c) return;
+  loadingOlder = true;
+  try {
+    const older = await api(historyUrl(c, oldestId));
+    if (peer?.id !== c.id) return;
+    const h = box.scrollHeight;
+    box.prepend(...older.map(bubble));
+    box.scrollTop += box.scrollHeight - h; // giữ nguyên vị trí đang đọc
+    oldestId = older[0]?.id ?? oldestId; hasMore = older.length === PAGE_SIZE;
+  } catch (err) { toast(err.message); }
+  finally { loadingOlder = false; }
+  if (box.scrollHeight <= box.clientHeight) fillScreen();
+});
+const fillScreen = () => $('msgs').dispatchEvent(new Event('scroll')); // chưa có thanh cuộn thì tự tải tiếp
 function closeChat() { peer = null; $('app').classList.remove('in-chat'); $('pane').hidden = true; $('empty').hidden = false; renderContacts(); }
 $('back').onclick = closeChat;
 
@@ -257,7 +282,7 @@ $('text').addEventListener('input', () => {
   lastTypingSent = Date.now();
   conn.invoke('Typing', peer.id).catch(() => { });
 });
-const send = (kind, text, url, fileName) => conn.invoke('Send', peer.id, kind, text, url, fileName);
+const send = (kind, text, url, fileName) => conn.invoke(peer.isGroup ? 'SendGroup' : 'Send', peer.id, kind, text, url, fileName);
 
 $('composer').onsubmit = async e => {
   e.preventDefault();

@@ -12,7 +12,10 @@ using System.Security.Claims;
 using static System.Runtime.InteropServices.JavaScript.JSType;
 
 // Bí mật (connection string, mật khẩu admin) nằm trong file .env (không commit); mẫu: .env.example.
-// shortcut: parser .env tối giản (KEY=VALUE, bỏ dòng # và trống), cần quote/expand thì đổi sang DotNetEnv.
+// shortcut: parser .env tối giản (KEY=VALUE, bỏ dòng # và trống, bỏ dấu nháy bao ngoài), cần expand thì đổi sang DotNetEnv.
+// VS "Open Folder" chạy exe trong bin/...: đi ngược lên tìm thư mục dự án chứa .env và chuyển về đó (để thấy cả wwwroot, uploads).
+for (var dir = new DirectoryInfo(Directory.GetCurrentDirectory()); dir is not null; dir = dir.Parent)
+    if (File.Exists(Path.Combine(dir.FullName, ".env"))) { Directory.SetCurrentDirectory(dir.FullName); break; }
 if (File.Exists(".env"))
     foreach (var line in File.ReadAllLines(".env"))
     {
@@ -20,7 +23,9 @@ if (File.Exists(".env"))
         var i = l.IndexOf('=');
         if (l.Length == 0 || l[0] == '#' || i < 1) continue;
         var k = l[..i].Trim();
-        if (Environment.GetEnvironmentVariable(k) is null) Environment.SetEnvironmentVariable(k, l[(i + 1)..].Trim());
+        var v = l[(i + 1)..].Trim();
+        if (v.Length >= 2 && (v[0] == '"' || v[0] == '\'') && v[^1] == v[0]) v = v[1..^1];
+        if (Environment.GetEnvironmentVariable(k) is null) Environment.SetEnvironmentVariable(k, v);
     }
 
 var builder = WebApplication.CreateBuilder(args);

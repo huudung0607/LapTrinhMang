@@ -58,6 +58,24 @@ public class ChatService(appDbContext db)
         _ => false,
     };
 
+    public const int PageSize = 30;
+
+    /// <summary>Một trang tin nhắn (cũ → mới), gồm các tin gửi trước tin <paramref name="before"/> (id); null = trang mới nhất.</summary>
+    public async Task<List<Message>> PageAsync(ObjectId convId, string? before)
+    {
+        var q = db.Messages.Where(m => m.ConversationId == convId);
+        if (ObjectId.TryParse(before, out var bid))
+        {
+            var pivot = await db.Messages.FirstOrDefaultAsync(m => m.Id == bid && m.ConversationId == convId);
+            if (pivot is null) return [];
+            var t = pivot.SentAt;
+            q = q.Where(m => m.SentAt < t);
+        }
+        var page = await q.OrderByDescending(m => m.SentAt).Take(PageSize).ToListAsync();
+        page.Reverse();
+        return page;
+    }
+
     /// <summary>Gửi tin nhắn 1-1. Trả về null nếu không hợp lệ.</summary>
     public async Task<MessageView?> SendDirectAsync(ObjectId from, ObjectId to, string kind, string? text, string? url, string? fileName)
     {

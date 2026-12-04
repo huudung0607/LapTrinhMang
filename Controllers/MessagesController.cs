@@ -12,17 +12,16 @@ namespace NetworkProgramming.Controllers;
 [ApiController, Authorize, Route("api/messages")]
 public class MessagesController(appDbContext db, ChatService chat) : ControllerBase
 {
-    /// <summary>200 tin nhắn gần nhất của cuộc trò chuyện với người dùng <paramref name="otherId"/>.</summary>
+    /// <summary>Một trang tin nhắn với người dùng <paramref name="otherId"/>, trước tin <paramref name="before"/> nếu có.</summary>
     [HttpGet("{otherId}")]
-    public async Task<IActionResult> History(string otherId)
+    public async Task<IActionResult> History(string otherId, string? before)
     {
         if (!ObjectId.TryParse(otherId, out var other)) return BadRequest();
         var me = User.UserId();
         var conv = await chat.FindDirectAsync(me, other);
         if (conv is null) return Ok(Array.Empty<MessageView>());
 
-        var msgs = (await db.Messages.Where(m => m.ConversationId == conv.Id)
-            .OrderByDescending(m => m.SentAt).Take(200).ToListAsync()).AsEnumerable().Reverse().ToList();
+        var msgs = await chat.PageAsync(conv.Id, before);
         var msgIds = msgs.Select(m => m.Id).ToList();
         var attIds = msgs.Where(m => m.AttachmentId != null).Select(m => m.AttachmentId!.Value).ToList();
         var atts = (await db.Attachments.Where(a => attIds.Contains(a.Id)).ToListAsync()).ToDictionary(a => a.Id);

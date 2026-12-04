@@ -121,15 +121,14 @@ public class GroupsController(appDbContext db, ChatService chat, IHubContext<Cha
     }
 
     [HttpGet("{id}/messages")]
-    public async Task<IActionResult> History(string id)
+    public async Task<IActionResult> History(string id, string? before)
     {
         if (!ObjectId.TryParse(id, out var gid)) return BadRequest();
         var me = User.UserId();
         var (conv, isMember, _) = await Access(gid, me);
         if (conv is null || !isMember) return NotFound();
 
-        var msgs = (await db.Messages.Where(m => m.ConversationId == gid)
-            .OrderByDescending(m => m.SentAt).Take(200).ToListAsync()).AsEnumerable().Reverse().ToList();
+        var msgs = await chat.PageAsync(gid, before);
         var msgIds = msgs.Select(m => m.Id).ToList();
         var attIds = msgs.Where(m => m.AttachmentId != null).Select(m => m.AttachmentId!.Value).ToList();
         var atts = (await db.Attachments.Where(a => attIds.Contains(a.Id)).ToListAsync()).ToDictionary(a => a.Id);

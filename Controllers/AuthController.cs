@@ -22,8 +22,8 @@ public class AuthController(appDbContext db, PasswordService passwords) : Contro
     {
         var name = r.Username?.Trim().ToLowerInvariant() ?? "";
         var display = r.DisplayName?.Trim() ?? "";
-        if (name.Length < 3 || name.Length > 30 || !name.All(char.IsAsciiLetterOrDigit) || (r.Password?.Length ?? 0) is < 6 or > MaxPasswordLength || display.Length == 0)
-            return BadRequest("Tên đăng nhập 3-30 ký tự chữ/số, mật khẩu 6-128 ký tự, cần có tên hiển thị.");
+        if (name.Length < 3 || name.Length > 30 || !name.All(char.IsAsciiLetterOrDigit) || (r.Password?.Length ?? 0) > MaxPasswordLength || !PasswordService.MeetsPolicy(r.Password ?? "") || display.Length == 0)
+            return BadRequest("Tên đăng nhập 3-30 ký tự chữ/số, cần có tên hiển thị. Mật khẩu 8-128 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.");
         if (await db.Users.AnyAsync(u => u.Username == name) || await db.AdminAccounts.AnyAsync(a => a.Username == name))
             return Conflict("Tên đăng nhập đã tồn tại.");
 
