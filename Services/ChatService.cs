@@ -152,4 +152,45 @@ public class ChatService(appDbContext db)
             db.Conversations.RemoveRange(convs);
             await SaveAsync();
         }
+    // Lưu trạng thái đã xem trên GroupMember (chat 1-1 và nhóm đều có GroupMember)
+
+    /// <summary>Đánh dấu user đã xem tới tin messageId. Trả về danh sách userId cần báo, null nếu không đổi.</summary>
+    public async Task<List<string>?> MarkReadAsync(ObjectId me, ObjectId convId, ObjectId messageId)
+    {
+        var members = await db.GroupMembers.Where(g => g.ConversationId == convId).ToListAsync();
+        var mine = members.FirstOrDefault(g => g.UserId == me);
+        if (mine is null) return null; // không phải thành viên
+
+        var msg = await db.Messages.FirstOrDefaultAsync(m => m.Id == messageId && m.ConversationId == convId);
+        if (msg is null) return null;
+        if (mine.LastReadMessageAt is not null && mine.LastReadMessageAt >= msg.SentAt) return null; // đã xem rồi, không lùi
+
+        mine.LastReadMessageId = msg.Id;
+        mine.LastReadMessageAt = msg.SentAt;
+        mine.LastReadAt = DateTime.UtcNow;
+        await SaveAsync();
+
+        return members.Where(g => g.UserId != me).Select(g => g.UserId.ToString()).ToList();
+    }
+
+    /// <summary>Tin cuối cùng mỗi thành viên đã xem (dùng khi mở đoạn chat).</summary>
+    public async Task<List<SeenView>> GetReadStateAsync(ObjectId me, ObjectId convId)
+    {
+        var members = await db.GroupMembers.Where(g => g.ConversationId == convId).ToListAsync();
+        if (!members.Any(g => g.UserId == me)) return [];
+        return members
+            .Where(g => g.LastReadMessageId != null)
+            .Select(g => new SeenView(g.UserId.ToString(), g.LastReadMessageId!.Value.ToString(), g.LastReadAt))
+            .ToList();
+    }
+
+    /// <summary>Số tin chưa đọc của user trong 1 conversation (để làm badge sau này).</summary>
+    public async Task<int> CountUnreadAsync(ObjectId me, ObjectId convId)
+    {
+        var mine = await db.GroupMembers.FirstOrDefaultAsync(g => g.ConversationId == convId && g.UserId == me);
+        if (mine is null) return 0;
+        var since = mine.LastReadMessageAt ?? DateTime.MinValue;
+        return await db.Messages.CountAsync(m => m.ConversationId == convId && m.SenderId != me && m.SentAt > since);
+    }
+    
 }
