@@ -166,7 +166,7 @@ $('msgs').addEventListener('scroll', async () => {
   if (box.scrollHeight <= box.clientHeight) fillScreen();
 });
 const fillScreen = () => $('msgs').dispatchEvent(new Event('scroll')); // chưa có thanh cuộn thì tự tải tiếp
-function closeChat() { peer = null; $('app').classList.remove('in-chat'); $('pane').hidden = true; $('empty').hidden = false; renderContacts(); }
+function closeChat() {seenState = {}; lastSeenSent = null; peer = null; $('app').classList.remove('in-chat'); $('pane').hidden = true; $('empty').hidden = false; renderContacts(); }
 $('back').onclick = closeChat;
 
 function bubble(m) {
