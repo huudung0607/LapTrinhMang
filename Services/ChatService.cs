@@ -194,3 +194,4 @@ public class ChatService(appDbContext db)
     }
     
 }
+public record SeenView(string UserId, string MessageId, DateTime? ReadAt);// đánh dấu người dùng đã xem tin nhắn
