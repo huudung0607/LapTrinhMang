@@ -212,7 +212,7 @@ function onMessage(m) {
   c.last = { kind: m.kind, text: m.text, fileName: m.fileName, sentAt: m.sentAt, mine: m.fromId === me.id };
   contacts.sort((a, b) => (b.last?.sentAt || '').localeCompare(a.last?.sentAt || ''));
   if (peer?.id === otherId) {
-    $('msgs').append(bubble(m)); scrollDown();
+    $('msgs').append(bubble(m)); renderSeen(); markSeen(); scrollDown();
     if (m.fromId !== me.id) { clearTimeout(typingTimer); updateHead(); }
   } else if (m.fromId !== me.id) c.unread = true;
   renderContacts();
