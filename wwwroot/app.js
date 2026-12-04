@@ -77,6 +77,8 @@ async function start(u) {
   conn.on('groupMessage', onGroupMessage);
   conn.on('groupsChanged', loadContacts);
   conn.on('groupRemoved', onGroupRemoved);
+  conn.on('seen', onSeen);
+  conn.on('groupSeen', onGroupSeen);
   conn.on('presence', (id, online) => {
     const c = contacts.find(x => x.id === id);
     if (c) { c.online = online; if (!online) c.lastSeenAt = new Date().toISOString(); renderContacts(); updateHead(); }
