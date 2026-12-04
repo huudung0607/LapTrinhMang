@@ -73,4 +73,32 @@ public class ChatHub(appDbContext db, ChatService chat) : Hub
                 .Select(r => new ReactionView(r.UserId.ToString(), r.Emoji)).ToList();
             await Clients.Users(members.Select(g => g.UserId.ToString()).ToList()).SendAsync("reaction", messageId, list);
         }
+public async Task Seen(string toId, string messageId)
+{
+    if (toId == Me || !ObjectId.TryParse(toId, out var to) || !ObjectId.TryParse(messageId, out var mid)) return;
+    var conv = await chat.FindDirectAsync(ObjectId.Parse(Me), to);
+    if (conv is null) return;
+    var notify = await chat.MarkReadAsync(ObjectId.Parse(Me), conv.Id, mid);
+    if (notify is not null) await Clients.Users(notify).SendAsync("seen", Me, messageId);
+}
+
+public async Task SeenGroup(string groupId, string messageId)
+{
+    if (!ObjectId.TryParse(groupId, out var gid) || !ObjectId.TryParse(messageId, out var mid)) return;
+    var notify = await chat.MarkReadAsync(ObjectId.Parse(Me), gid, mid);
+    if (notify is not null) await Clients.Users(notify).SendAsync("groupSeen", groupId, Me, messageId);
+}
+public async Task<List<SeenView>> SeenState(string toId)
+{
+    if (!ObjectId.TryParse(toId, out var to)) return [];
+    var conv = await chat.FindDirectAsync(ObjectId.Parse(Me), to);
+    return conv is null ? [] : await chat.GetReadStateAsync(ObjectId.Parse(Me), conv.Id);
+}
+
+
+public async Task<List<SeenView>> SeenStateGroup(string groupId)
+{
+    if (!ObjectId.TryParse(groupId, out var gid)) return [];
+    return await chat.GetReadStateAsync(ObjectId.Parse(Me), gid);
+}
 }
