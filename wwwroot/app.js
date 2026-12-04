@@ -143,6 +143,7 @@ async function open(c) {
   $('msgs').prepend(...msgs.filter(m => !shown.has(m.id)).map(bubble));
   oldestId = msgs[0]?.id; hasMore = msgs.length === PAGE_SIZE;
   scrollDown(); $('text').focus(); fillScreen();
+  await loadSeen(c);
 }
 
 /* phân trang: cuộn lên gần đầu thì tải thêm tin cũ */
