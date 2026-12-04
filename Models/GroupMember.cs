@@ -10,6 +10,9 @@ public class GroupMember
     public ObjectId UserId { get; set; }
     public string Role { get; set; } = MemberRole.Member;
     public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
+    public ObjectId? LastReadMessageId { get; set; }
+    public DateTime? LastReadMessageAt { get; set; }
+    public DateTime? LastReadAt { get; set; }
 }
 
 public static class MemberRole
