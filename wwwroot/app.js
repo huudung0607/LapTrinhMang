@@ -307,6 +307,79 @@ async function upload(input) {
 }
 $('imgPick').onchange = e => upload(e.target);
 $('filePick').onchange = e => upload(e.target);
+
+/* ---------- trạng thái đã xem ---------- */
+let seenState = {};      // userId -> id tin nhắn cuối cùng người đó đã xem (của đoạn chat đang mở)
+let lastSeenSent = null; // tránh gửi "đã xem" trùng
+
+async function loadSeen(c) {
+    seenState = {}; lastSeenSent = null;
+    const list = await conn.invoke(c.isGroup ? 'SeenStateGroup' : 'SeenState', c.id).catch(() => []);
+    if (peer?.id !== c.id) return; // đã chuyển sang đoạn chat khác
+    for (const s of list) seenState[s.userId] = s.messageId;
+    renderSeen(); markSeen();
+}
+
+//hiện đã xem ở cuối tin nhắn
+function markSeen() {
+    if (!peer || document.visibilityState !== 'visible' || !document.hasFocus()) return;
+    const others = [...$('msgs').querySelectorAll('.m[data-id]')].filter(b => b.dataset.sender !== me.id);
+    if (!others.length) return;
+    const lastId = others[others.length - 1].dataset.id;
+    if (lastId === lastSeenSent) return;
+    lastSeenSent = lastId;
+    conn.invoke(peer.isGroup ? 'SeenGroup' : 'Seen', peer.id, lastId).catch(() => { lastSeenSent = null; });
+}
+document.addEventListener('visibilitychange', markSeen);
+window.addEventListener('focus', markSeen);
+
+function onSeen(readerId, messageId) {
+    if (peer && !peer.isGroup && peer.id === readerId) { seenState[readerId] = messageId; renderSeen(); }
+}
+function onGroupSeen(groupId, readerId, messageId) {
+    if (peer?.isGroup && peer.id === groupId) { seenState[readerId] = messageId; renderSeen(); }
+}
+
+// "Đã gửi / Đã xem" dưới tin cuối của mình; nhóm hiện avatar người đã xem
+function renderSeen() {
+    const box = $('msgs');
+    box.querySelectorAll('.seen-status').forEach(x => x.remove());
+    if (!peer) return;
+    const bubbles = [...box.querySelectorAll('.m[data-id]')];
+    if (!bubbles.length) return;
+    const idx = new Map(bubbles.map((b, i) => [b.dataset.id, i]));
+    const lastIdx = bubbles.length - 1;
+    const lastMine = bubbles[lastIdx].dataset.sender === me.id;
+    const readers = Object.entries(seenState).filter(([uid, mid]) => uid !== me.id && idx.has(mid));
+
+    if (!peer.isGroup) {
+        if (!lastMine) return;
+        const seen = readers.some(([, mid]) => idx.get(mid) >= lastIdx);
+        bubbles[lastIdx].after(el('div', 'seen-status', seen ? 'Đã xem' : 'Đã gửi'));
+        return;
+    }
+
+    // Nhóm: mỗi người hiện avatar nhỏ ở tin cuối cùng họ đã xem
+    const g = find(peer.id) || peer;
+    const nameOf = uid => g.members?.find(x => x.id === uid)?.displayName || '?';
+    const at = new Map(); // vị trí tin -> [userId]
+    for (const [uid, mid] of readers) {
+        const i = idx.get(mid);
+        if (!at.has(i)) at.set(i, []);
+        at.get(i).push(uid);
+    }
+    if (lastMine && !at.has(lastIdx)) bubbles[lastIdx].after(el('div', 'seen-status', 'Đã gửi'));
+    for (const [i, uids] of at) {
+        const row = el('div', 'seen-status seen-avatars');
+        row.title = 'Đã xem: ' + uids.map(nameOf).join(', ');
+        for (const uid of uids) {
+            const av = el('div', 'avatar seen-av'); setAvatar(av, nameOf(uid), uid, false);
+            row.append(av);
+        }
+        bubbles[i].after(row);
+    }
+}
+
 /* ---------- nhóm chat ---------- */
 let modalGroupId = null;
 const addPicked = new Set();
