@@ -221,7 +221,7 @@ function onGroupMessage(m) {
   const g = groups.find(x => x.id === m.conversationId);
   if (!g) return loadContacts();
   g.last = { kind: m.kind, text: m.text, fileName: m.fileName, sentAt: m.sentAt, mine: m.fromId === me.id, senderName: m.fromName };
-  if (peer?.id === g.id) { $('msgs').append(bubble(m)); scrollDown(); }
+  if (peer?.id === g.id) { $('msgs').append(bubble(m)); renderSeen(); markSeen(); scrollDown(); }
   else if (m.fromId !== me.id) g.unread = true;
   renderContacts();
 }
