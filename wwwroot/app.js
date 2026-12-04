@@ -158,7 +158,7 @@ $('msgs').addEventListener('scroll', async () => {
     const older = await api(historyUrl(c, oldestId));
     if (peer?.id !== c.id) return;
     const h = box.scrollHeight;
-    box.prepend(...older.map(bubble));
+    box.prepend(...older.map(bubble));renderSeen();
     box.scrollTop += box.scrollHeight - h; // giữ nguyên vị trí đang đọc
     oldestId = older[0]?.id ?? oldestId; hasMore = older.length === PAGE_SIZE;
   } catch (err) { toast(err.message); }
