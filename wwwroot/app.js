@@ -362,11 +362,18 @@ function renderSeen() {
     // Nhóm: mỗi người hiện avatar nhỏ ở tin cuối cùng họ đã xem
     const g = find(peer.id) || peer;
     const nameOf = uid => g.members?.find(x => x.id === uid)?.displayName || '?';
+    const pos = new Map();
+    for (const [uid, mid] of readers) pos.set(uid, idx.get(mid));
+    bubbles.forEach((b, i) => {
+    const s = b.dataset.sender;
+    if (s !== me.id && (pos.get(s) ?? -1) < i) pos.set(s, i);
+    });
+
     const at = new Map(); // vị trí tin -> [userId]
-    for (const [uid, mid] of readers) {
-        const i = idx.get(mid);
-        if (!at.has(i)) at.set(i, []);
-        at.get(i).push(uid);
+    for (const [uid, i] of pos) {
+    if (bubbles[i].dataset.sender === uid) continue; // không hiện avatar người gửi dưới tin của chính họ
+    if (!at.has(i)) at.set(i, []);
+    at.get(i).push(uid);
     }
     if (lastMine && !at.has(lastIdx)) bubbles[lastIdx].after(el('div', 'seen-status', 'Đã gửi'));
     for (const [i, uids] of at) {
